@@ -488,4 +488,5 @@ db.auth.onAuthStateChange((event, session) => {
 });
 
 S.booted = true;
-boot();
+window.LAI = { V, A, db, S, esc, tag, btn, rows, count, must, toast, when, empty, render };
+await import("./extras.js"); boot();
