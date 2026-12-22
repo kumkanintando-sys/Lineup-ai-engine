@@ -109,3 +109,52 @@ V.video = async () => {
     <h2>Generated videos</h2>${videoCards}
     <p class="m dim">Generation depends on the Google video model and API access configured in Supabase. Provider errors will be shown instead of pretending a video was created.</p>`;
 };
+
+
+// Assistant Access: business-owner-controlled, expiring permissions and request approvals.
+const assistantCall = async (body) => call("lai-assistant-access", body);
+V.assistant = async () => {
+  const state = await assistantCall({ action: "get" });
+  const grant = state.grant;
+  const scopes = [
+    ["read_campaigns", "Read campaigns", "View campaign names, status and ad scripts."],
+    ["read_analytics", "Read analytics", "View campaign performance and results."],
+    ["create_ads", "Create ad drafts", "Create text and creative drafts for review."],
+    ["generate_videos", "Generate videos", "Use configured video providers; may consume API credits."],
+    ["edit_campaigns", "Edit campaigns", "Change campaign details and settings."],
+    ["publish_content", "Publish content", "Publish to connected social accounts. Keep disabled unless explicitly needed."],
+  ];
+  const active = !!grant?.enabled && (!grant.expires_at || new Date(grant.expires_at) > new Date());
+  const selected = new Set(active ? (grant.scopes || []) : []);
+  const pending = (state.requests || []).filter((r) => r.status === "pending" && new Date(r.expires_at) > new Date());
+  const history = (state.requests || []).filter((r) => r.status !== "pending");
+  return `<h1>Assistant Access</h1>
+    <p class="dim">Choose exactly what the assistant may do for this business. Access expires after 7 days and can be revoked at any time.</p>
+    <div class="row"><div class="t">${active ? tag("Access enabled") : tag("Access disabled")}</div>
+      <div class="m">${active ? "Expires " + when(grant.expires_at) : "No active permission grant."}</div></div>
+    <h2>Permissions</h2>
+    ${scopes.map(([key, label, desc]) => `<div class="sw"><div><strong>${esc(label)}</strong><div class="m dim">${esc(desc)}</div></div><input type="checkbox" data-assistant-scope="${key}" ${selected.has(key) ? "checked" : ""} style="width:24px;height:24px;accent-color:#b8f52e"></div>`).join("")}
+    <p class="m dim">Publishing is a high-impact action. It remains off unless you explicitly enable it. Video generation may incur Google API charges.</p>
+    ${btn("Save permissions for 7 days", "assistantSave", "", "p")}
+    ${active ? btn("Revoke all assistant access", "assistantRevoke", "") : ""}
+    <h2>Requests awaiting your approval</h2>
+    ${pending.length ? pending.map((r) => `<div class="row"><div class="t">${esc(r.action)}</div><div>${esc(r.summary)}</div><div class="m">${tag("Pending")}Expires ${when(r.expires_at)}</div>${btn("Approve this action", "assistantDecision", r.id, "p", "approved")}${btn("Deny", "assistantDecision", r.id, "", "denied")}</div>`).join("") : empty("No pending requests.")}
+    <h2>Recent request history</h2>
+    ${history.length ? history.slice(0, 10).map((r) => `<div class="row"><div class="t">${esc(r.action)} ${tag(r.status)}</div><div class="m">${when(r.requested_at)} · ${esc(r.summary)}</div></div>`).join("") : empty("No requests recorded yet.")}
+    <div class="row"><strong>Connection status</strong><p class="m dim">The permission manager is live in Supabase. A separate authenticated ChatGPT connector is still required before this chat can submit requests or execute approved actions. This screen does not give ChatGPT unrestricted database access.</p></div>`;
+};
+A.assistantSave = async () => {
+  const scopes = [...document.querySelectorAll("[data-assistant-scope]:checked")].map((x) => x.dataset.assistantScope);
+  if (!scopes.length) throw new Error("Choose at least one permission, or use Revoke.");
+  const r = await assistantCall({ action: "save_grant", enabled: true, scopes });
+  toast("Permissions saved. Expires " + when(r.grant?.expires_at));
+};
+A.assistantRevoke = async () => {
+  if (!confirm("Revoke all LINEUP AI assistant permissions for this business?")) return false;
+  await assistantCall({ action: "revoke" });
+  toast("All assistant access revoked.");
+};
+A.assistantDecision = async (id, decision) => {
+  await assistantCall({ action: "decide", request_id: id, decision });
+  toast(decision === "approved" ? "Request approved." : "Request denied.");
+};
