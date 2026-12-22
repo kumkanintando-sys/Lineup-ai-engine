@@ -22,6 +22,7 @@ const NAV = [
   ["analytics", "Analytics"],
   ["agents", "AI Agent Activity"],
   ["settings", "Settings"],
+  ["assistant", "Assistant Access"],
 ];
 
 let toastTimer = null;
