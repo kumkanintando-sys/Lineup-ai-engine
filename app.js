@@ -16,7 +16,7 @@ const NAV = [
   ["strategy", "Marketing Strategy"],
   ["campaigns", "Campaign Manager"],
   ["creative", "Ad Creative Studio"],
-  ["video", "Video Production"],
+  ["video", "Videos"],
   ["accounts", "Social Accounts"],
   ["calendar", "Publishing Calendar"],
   ["analytics", "Analytics"],
@@ -490,4 +490,4 @@ db.auth.onAuthStateChange((event, session) => {
 
 S.booted = true;
 window.LAI = { V, A, db, S, esc, tag, btn, rows, count, must, toast, when, empty, render };
-await import("./extras.js"); boot();
+await import("./extras.js?v=20261222-video-fix"); boot();
