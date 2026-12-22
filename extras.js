@@ -63,3 +63,49 @@ A.posted = async (id) => {
   must(await db.from("lai_published_posts").insert({ queue_id: id, campaign_id: q.campaign_id, platform: q.platform, post_url: url || null, published_at: now, business_id: S.biz, source: "manual" }));
   toast("Marked as posted");
 };
+
+
+// Video Production: campaign-backed generation through the lai-video Edge Function.
+A.video = async () => {
+  const picker = document.querySelector("#videoCampaign");
+  const campaignId = picker?.value || "";
+  if (!campaignId) throw new Error("Choose a campaign with an advertising script first.");
+  toast("Sending the ad to the video generator…");
+  const result = await call("lai-video", { campaign_id: campaignId });
+  if (!result?.ok) throw new Error(result?.error || "Video generation did not complete.");
+  toast("Video generated and saved to LINEUP AI.");
+};
+
+V.video = async () => {
+  const campaigns = await rows("lai_campaigns", 50);
+  const ids = campaigns.map((x) => x.id);
+  const scripts = ids.length
+    ? must(await db.from("lai_advertising_scripts").select("campaign_id,hook,created_at").in("campaign_id", ids).order("created_at", { ascending: false }))
+    : [];
+  const eligible = campaigns.filter((c) => scripts.some((s) => s.campaign_id === c.id));
+  let videos = [];
+  try {
+    const listed = await call("lai-video", { action: "list" });
+    videos = Array.isArray(listed?.videos) ? listed.videos : [];
+  } catch (e) {
+    // Keep the production screen usable even if listing is temporarily unavailable.
+    console.warn("Could not load generated videos:", e?.message || e);
+  }
+  const options = eligible.map((c) =>
+    `<option value="${esc(c.id)}">${esc(c.name)}</option>`
+  ).join("");
+  const videoCards = videos.length
+    ? videos.map((v) => `<div class="row">
+        <div class="t">${tag(v.status || "generated")}${esc(v.format || "MP4")}</div>
+        <div class="m">${when(v.created_at)}</div>
+        ${v.video_url ? `<video controls playsinline preload="metadata" src="${esc(v.video_url)}" style="display:block;width:100%;max-width:520px;border-radius:14px;margin-top:10px;background:#000"></video>` : empty("Video saved, but its preview link could not be created.")}
+      </div>`).join("")
+    : empty("No generated videos yet. Choose a campaign above to create the first one.");
+  return `<h1>Video Production</h1>
+    <p class="dim">Generate a short vertical video from an existing campaign and its advertising script. The video is saved in your private Supabase storage.</p>
+    ${eligible.length
+      ? `<div class="row"><label for="videoCampaign" class="m">Campaign with a script</label><br><select id="videoCampaign" style="width:100%;margin-top:8px">${options}</select><br>${btn("Generate video ad", "video", "", "p")}</div>`
+      : empty("No campaign with an advertising script is available yet. Create a campaign and generate its script first.")}
+    <h2>Generated videos</h2>${videoCards}
+    <p class="m dim">Generation depends on the Google video model and API access configured in Supabase. Provider errors will be shown instead of pretending a video was created.</p>`;
+};
