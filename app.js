@@ -154,17 +154,21 @@ const V = {
     }`;
   },
   async video() {
-    const r = await rows("lai_generated_assets", 30, (q) => q.ilike("asset_type", "%video%"));
-    return `<h1>Video Production</h1>${
-      r.length
-        ? r
-            .map(
-              (x) =>
-                `<div class="row"><div class="t">${tag(x.status)}${esc(x.format || "video")}</div><div class="m">${esc(x.storage_path || "")}</div></div>`
-            )
-            .join("")
-        : empty("No videos yet. Rendering on free GitHub Actions minutes arrives in Phase 5.")
-    }`;
+    const [campaigns, result] = await Promise.all([
+      rows("lai_campaigns", 30),
+      db.functions.invoke("lai-video", { body: { action: "list", business_id: S.biz } }),
+    ]);
+    if (result.error || result.data?.error) throw new Error(result.data?.error || result.error.message);
+    const videos = result.data?.videos || [];
+    const job = localStorage.getItem("lai_video_job");
+    return `<h1>Video Production</h1>
+      <p class="dim">Generate from an approved campaign script. Free providers only — LINEUP AI will not switch to a paid model.</p>
+      ${job ? `<div class="row"><div class="t">A video job is in progress</div>${btn("Check generation status", "checkVideo", job, "p")}</div>` : ""}
+      <h2>Approved campaigns</h2>
+      ${campaigns.length ? campaigns.map(x => `<div class="row"><div class="t">${esc(x.name)}</div><div class="m">${tag(x.status)}</div>${btn("Generate free 30-second video", "generateVideo", x.id, "p")}</div>`).join("") : empty("No campaigns found for this business.")}
+      <h2>Generated videos</h2>
+      ${videos.length ? videos.map(x => `<div class="row"><div class="t">${tag(x.status)} ${esc(x.format || "video")}</div>${x.video_url ? `<video controls playsinline preload="metadata" style="width:100%;max-width:520px;border-radius:12px" src="${esc(x.video_url)}"></video>` : ""}<div class="m">${esc(x.storage_path || "")}</div></div>`).join("") : empty("No finished videos yet.")}
+    `;
   },
   async accounts() {
     const r = await rows("lai_social_accounts");
@@ -312,6 +316,22 @@ const A = {
       })
     );
     toast("Marked as posted");
+  },
+  async generateVideo(id) {
+    const { data, error } = await db.functions.invoke("lai-video", { body: { campaign_id: id } });
+    if (error || data?.error) throw new Error(data?.error || error.message);
+    if (data?.job_id) localStorage.setItem("lai_video_job", data.job_id);
+    toast("Free video job started. Check its status in a moment.");
+  },
+  async checkVideo(id) {
+    const { data, error } = await db.functions.invoke("lai-video", { body: { action: "poll", job_id: id } });
+    if (error || data?.error) throw new Error(data?.error || error.message);
+    if (data?.status === "completed") {
+      localStorage.removeItem("lai_video_job");
+      toast("Your video is ready!");
+    } else {
+      toast("Still generating. Check again shortly.");
+    }
   },
   async acct() {
     const np = $("#np");
